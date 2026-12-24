@@ -1,0 +1,37 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Lab5_OnlineStoreApi/Dockerfile
+    container_name: onlinestore-api
+    ports:
+      - "5080:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:8080
+      - ConnectionStrings__DefaultConnection=Data Source=/app/data/online_store.db
+      - Jwt__Issuer=OnlineStoreApi
+      - Jwt__Audience=OnlineStoreClients
+      - Jwt__ExpirationMinutes=120
+      - Jwt__SecretKey=${JWT_SECRET_KEY:-SuperSecretKeyForOnlineStoreLab6_2026_Min32Chars!}
+    volumes:
+      - store_data:/app/data
+    restart: unless-stopped
+
+  blazor:
+    build:
+      context: .
+      dockerfile: Lab6_OnlineStoreBlazor/Dockerfile
+    container_name: onlinestore-blazor
+    ports:
+      - "5090:8080"
+    environment:
+      - ASPNETCORE_ENVIRONMENT=Development
+      - ASPNETCORE_URLS=http://+:8080
+      - ApiSettings__BaseUrl=http://api:8080
+    depends_on:
+      - api
+    restart: unless-stopped
+
+volumes:
+  store_data:

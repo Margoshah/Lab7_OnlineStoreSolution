@@ -1,0 +1,187 @@
+@page "/categories"
+@inject StoreApiClient Api
+
+<div class="page-header">
+    <h1>Категории товаров</h1>
+    @if (CascadingAuth?.IsAdmin == true)
+    {
+        <button class="btn btn-primary" @onclick="StartCreate">+ Добавить категорию</button>
+    }
+</div>
+
+<StatusAlert Message="@statusMessage" IsError="@isError" OnClose="() => statusMessage = null" />
+
+@if (showForm)
+{
+    <div class="card form-card">
+        <h3>@(editingId.HasValue ? $"Редактировать категорию #{editingId}" : "Новая категория")</h3>
+        <EditForm Model="formModel" OnValidSubmit="SaveCategory">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="validation-errors" />
+
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Название</label>
+                    <InputText class="form-control" @bind-Value="formModel.Name" />
+                    <ValidationMessage For="() => formModel.Name" />
+                </div>
+                <div class="form-group">
+                    <label>Описание</label>
+                    <InputText class="form-control" @bind-Value="formModel.Description" />
+                    <ValidationMessage For="() => formModel.Description" />
+                </div>
+            </div>
+
+            <div class="form-actions">
+                <button type="submit" class="btn btn-primary" disabled="@isBusy">Сохранить</button>
+                <button type="button" class="btn btn-outline" @onclick="CancelForm">Отмена</button>
+            </div>
+        </EditForm>
+    </div>
+}
+
+<div class="card">
+    @if (isLoading)
+    {
+        <p>Загрузка категорий...</p>
+    }
+    else if (categories.Count == 0)
+    {
+        <p class="muted">Категории отсутствуют.</p>
+    }
+    else
+    {
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Название</th>
+                    <th>Описание</th>
+                    <th>Товаров</th>
+                    @if (CascadingAuth?.IsAdmin == true)
+                    {
+                        <th>Действия (Admin)</th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var cat in categories)
+                {
+                    <tr>
+                        <td>@cat.Id</td>
+                        <td><strong>@cat.Name</strong></td>
+                        <td>@cat.Description</td>
+                        <td>@cat.ProductsCount</td>
+                        @if (CascadingAuth?.IsAdmin == true)
+                        {
+                            <td class="actions-cell">
+                                <button class="btn btn-outline btn-sm" @onclick="() => StartEdit(cat)">Изменить</button>
+                                <button class="btn btn-danger btn-sm" @onclick="() => DeleteCategory(cat)">Удалить</button>
+                            </td>
+                        }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</div>
+
+@code {
+    [CascadingParameter]
+    public AuthStateService? CascadingAuth { get; set; }
+
+    private List<CategoryModel> categories = new();
+    private bool isLoading = true;
+    private bool isBusy;
+    private bool showForm;
+    private int? editingId;
+    private CategoryFormModel formModel = new();
+    private string? statusMessage;
+    private bool isError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadCategoriesAsync();
+    }
+
+    private async Task LoadCategoriesAsync()
+    {
+        isLoading = true;
+        var res = await Api.GetCategoriesAsync();
+        if (res.Success && res.Data is not null)
+        {
+            categories = res.Data;
+        }
+        else
+        {
+            isError = true;
+            statusMessage = res.ErrorMessage;
+        }
+        isLoading = false;
+    }
+
+    private void StartCreate()
+    {
+        editingId = null;
+        formModel = new CategoryFormModel();
+        showForm = true;
+    }
+
+    private void StartEdit(CategoryModel cat)
+    {
+        editingId = cat.Id;
+        formModel = new CategoryFormModel
+        {
+            Name = cat.Name,
+            Description = cat.Description
+        };
+        showForm = true;
+    }
+
+    private void CancelForm()
+    {
+        showForm = false;
+        editingId = null;
+    }
+
+    private async Task SaveCategory()
+    {
+        isBusy = true;
+        statusMessage = null;
+
+        var res = editingId.HasValue
+            ? await Api.UpdateCategoryAsync(editingId.Value, formModel)
+            : await Api.CreateCategoryAsync(formModel);
+
+        if (res.Success)
+        {
+            isError = false;
+            statusMessage = editingId.HasValue ? "Категория успешно обновлена." : "Категория успешно создана.";
+            showForm = false;
+            await LoadCategoriesAsync();
+        }
+        else
+        {
+            isError = true;
+            statusMessage = res.ErrorMessage;
+        }
+        isBusy = false;
+    }
+
+    private async Task DeleteCategory(CategoryModel cat)
+    {
+        statusMessage = null;
+        var res = await Api.DeleteCategoryAsync(cat.Id);
+        if (res.Success)
+        {
+            isError = false;
+            statusMessage = $"Категория «{cat.Name}» удалена.";
+            await LoadCategoriesAsync();
+        }
+        else
+        {
+            isError = true;
+            statusMessage = res.ErrorMessage;
+        }
+    }
+}

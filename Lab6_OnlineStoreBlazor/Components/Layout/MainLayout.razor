@@ -1,0 +1,64 @@
+@inherits LayoutComponentBase
+@implements IDisposable
+@inject AuthStateService AuthState
+@inject NavigationManager Nav
+
+<div class="app-shell">
+    <header class="topbar">
+        <div class="brand">
+            <span class="brand-logo">TS</span>
+            <div>
+                <div class="brand-title">TechStore Belarus</div>
+                <div class="brand-sub">Blazor Web App → REST API → SQLite</div>
+            </div>
+        </div>
+
+        <nav class="nav-links">
+            <NavLink class="nav-item" href="" Match="NavLinkMatch.All">Главная</NavLink>
+            <NavLink class="nav-item" href="products">Товары</NavLink>
+            <NavLink class="nav-item" href="categories">Категории</NavLink>
+            <NavLink class="nav-item" href="orders">Заказы</NavLink>
+        </nav>
+
+        <div class="auth-box">
+            @if (AuthState.IsAuthenticated)
+            {
+                <span class="user-badge @(AuthState.IsAdmin ? "badge-admin" : "badge-client")">
+                    @AuthState.CurrentUser!.Role
+                </span>
+                <span class="user-name">@AuthState.CurrentUser.FullName</span>
+                <button class="btn btn-outline btn-sm" @onclick="Logout">Выйти</button>
+            }
+            else
+            {
+                <a class="btn btn-primary btn-sm" href="login">Войти (JWT)</a>
+            }
+        </div>
+    </header>
+
+    <main class="main-content">
+        <CascadingValue Value="AuthState">
+            @Body
+        </CascadingValue>
+    </main>
+</div>
+
+@code {
+    protected override void OnInitialized()
+    {
+        AuthState.OnChange += HandleAuthChanged;
+    }
+
+    private void HandleAuthChanged() => InvokeAsync(StateHasChanged);
+
+    private void Logout()
+    {
+        AuthState.Logout();
+        Nav.NavigateTo("/login");
+    }
+
+    public void Dispose()
+    {
+        AuthState.OnChange -= HandleAuthChanged;
+    }
+}

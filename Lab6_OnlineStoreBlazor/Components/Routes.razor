@@ -1,0 +1,15 @@
+<Router AppAssembly="typeof(Program).Assembly">
+    <Found Context="routeData">
+        <RouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)" />
+        <FocusOnNavigate RouteData="routeData" Selector="h1" />
+    </Found>
+    <NotFound>
+        <LayoutView Layout="typeof(Layout.MainLayout)">
+            <div class="card">
+                <h2>Страница не найдена (404)</h2>
+                <p>Запрошенный маршрут не существует.</p>
+                <a class="btn btn-primary" href="/">На главную</a>
+            </div>
+        </LayoutView>
+    </NotFound>
+</Router>

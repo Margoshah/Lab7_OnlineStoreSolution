@@ -1,0 +1,217 @@
+@page "/orders"
+@inject StoreApiClient Api
+@inject NavigationManager Nav
+
+<div class="page-header">
+    <h1>Заказы</h1>
+    @if (CascadingAuth?.IsAuthenticated == true)
+    {
+        <button class="btn btn-primary" @onclick="() => showNewOrderForm = !showNewOrderForm">
+            @(showNewOrderForm ? "Скрыть форму" : "+ Оформить заказ")
+        </button>
+    }
+</div>
+
+<StatusAlert Message="@statusMessage" IsError="@isError" OnClose="() => statusMessage = null" />
+
+@if (CascadingAuth?.IsAuthenticated != true)
+{
+    <div class="card">
+        <h3>Требуется авторизация</h3>
+        <p class="muted">Для просмотра истории заказов и оформления новых покупок войдите в систему с помощью JWT-токена.</p>
+        <button class="btn btn-primary" @onclick='() => Nav.NavigateTo("/login")'>Перейти ко входу</button>
+    </div>
+}
+else
+{
+    @if (showNewOrderForm)
+    {
+        <div class="card form-card">
+            <h3>Оформить новый заказ</h3>
+            <div class="form-grid">
+                <div class="form-group">
+                    <label>Товар</label>
+                    <select class="form-control" @bind="newOrderProductId">
+                        @foreach (var p in availableProducts)
+                        {
+                            <option value="@p.Id">@p.Title — @p.Price.ToString("F2") BYN (остаток: @p.StockQuantity)</option>
+                        }
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Количество</label>
+                    <input type="number" min="1" max="100" class="form-control" @bind="newOrderQuantity" />
+                </div>
+            </div>
+            <div class="form-actions">
+                <button class="btn btn-success" disabled="@isBusy" @onclick="CreateOrderAsync">Подтвердить заказ</button>
+                <button class="btn btn-outline" @onclick="() => showNewOrderForm = false">Отмена</button>
+            </div>
+        </div>
+    }
+
+    <div class="card">
+        @if (isLoading)
+        {
+            <p>Загрузка заказов...</p>
+        }
+        else if (orders.Count == 0)
+        {
+            <p class="muted">Заказов пока нет.</p>
+        }
+        else
+        {
+            @foreach (var order in orders)
+            {
+                <div class="order-card">
+                    <div class="order-head">
+                        <div>
+                            <strong>Заказ #@order.Id</strong>
+                            <span class="muted"> • @order.OrderDate.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</span>
+                            <span class="muted"> • Клиент: @order.CustomerName</span>
+                        </div>
+                        <div class="order-status-box">
+                            <span class="status-pill">@order.Status</span>
+                            @if (CascadingAuth.IsAdmin)
+                            {
+                                <select class="form-control status-select"
+                                        value="@order.Status"
+                                        @onchange="e => ChangeStatusAsync(order.Id, e.Value?.ToString())">
+                                    @foreach (var st in AllowedStatuses)
+                                    {
+                                        <option value="@st">@st</option>
+                                    }
+                                </select>
+                            }
+                        </div>
+                    </div>
+
+                    <table class="data-table compact">
+                        <thead>
+                            <tr>
+                                <th>Товар</th>
+                                <th>Цена</th>
+                                <th>Кол-во</th>
+                                <th>Сумма</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var item in order.Items)
+                            {
+                                <tr>
+                                    <td>@item.ProductTitle</td>
+                                    <td>@item.UnitPrice.ToString("F2") BYN</td>
+                                    <td>@item.Quantity</td>
+                                    <td><strong>@item.Subtotal.ToString("F2") BYN</strong></td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    <div class="order-total">Итого: @order.TotalAmount.ToString("F2") BYN</div>
+                </div>
+            }
+        }
+    </div>
+}
+
+@code {
+    [CascadingParameter]
+    public AuthStateService? CascadingAuth { get; set; }
+
+    private static readonly string[] AllowedStatuses = { "New", "Paid", "Shipped", "Delivered", "Cancelled" };
+
+    private List<OrderModel> orders = new();
+    private List<ProductModel> availableProducts = new();
+    private bool isLoading;
+    private bool isBusy;
+    private bool showNewOrderForm;
+    private int newOrderProductId;
+    private int newOrderQuantity = 1;
+
+    private string? statusMessage;
+    private bool isError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (CascadingAuth?.IsAuthenticated == true)
+        {
+            await LoadDataAsync();
+        }
+    }
+
+    private async Task LoadDataAsync()
+    {
+        isLoading = true;
+        var ordersRes = await Api.GetOrdersAsync();
+        if (ordersRes.Success && ordersRes.Data is not null)
+        {
+            orders = ordersRes.Data;
+        }
+        else
+        {
+            isError = true;
+            statusMessage = ordersRes.ErrorMessage;
+        }
+
+        var prodRes = await Api.GetProductsAsync(page: 1, pageSize: 50);
+        if (prodRes.Success && prodRes.Data is not null)
+        {
+            availableProducts = prodRes.Data.Items;
+            if (newOrderProductId == 0 && availableProducts.Count > 0)
+                newOrderProductId = availableProducts[0].Id;
+        }
+        isLoading = false;
+    }
+
+    private async Task CreateOrderAsync()
+    {
+        if (newOrderProductId <= 0 || newOrderQuantity < 1)
+            return;
+
+        isBusy = true;
+        statusMessage = null;
+
+        var payload = new CreateOrderPayload
+        {
+            Items = new List<CreateOrderItemInput>
+            {
+                new() { ProductId = newOrderProductId, Quantity = newOrderQuantity }
+            }
+        };
+
+        var res = await Api.CreateOrderAsync(payload);
+        if (res.Success && res.Data is not null)
+        {
+            isError = false;
+            statusMessage = $"Заказ #{res.Data.Id} успешно оформлен! Сумма: {res.Data.TotalAmount:F2} BYN.";
+            showNewOrderForm = false;
+            await LoadDataAsync();
+        }
+        else
+        {
+            isError = true;
+            statusMessage = res.ErrorMessage;
+        }
+        isBusy = false;
+    }
+
+    private async Task ChangeStatusAsync(int orderId, string? newStatus)
+    {
+        if (string.IsNullOrWhiteSpace(newStatus))
+            return;
+
+        statusMessage = null;
+        var res = await Api.UpdateOrderStatusAsync(orderId, newStatus);
+        if (res.Success)
+        {
+            isError = false;
+            statusMessage = $"Статус заказа #{orderId} изменён на «{newStatus}».";
+            await LoadDataAsync();
+        }
+        else
+        {
+            isError = true;
+            statusMessage = res.ErrorMessage;
+        }
+    }
+}

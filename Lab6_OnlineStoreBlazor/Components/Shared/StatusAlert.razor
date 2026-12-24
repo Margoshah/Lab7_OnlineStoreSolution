@@ -1,0 +1,18 @@
+@if (!string.IsNullOrWhiteSpace(Message))
+{
+    <div class="alert @(IsError ? "alert-error" : "alert-success")">
+        <span>@Message</span>
+        <button class="alert-close" @onclick="OnClose">×</button>
+    </div>
+}
+
+@code {
+    [Parameter]
+    public string? Message { get; set; }
+
+    [Parameter]
+    public bool IsError { get; set; }
+
+    [Parameter]
+    public EventCallback OnClose { get; set; }
+}

@@ -1,0 +1,72 @@
+<div class="card form-card">
+    <h3>@(IsEditMode ? "Редактировать товар" : "Добавить новый товар")</h3>
+
+    <EditForm Model="Model" OnValidSubmit="HandleSubmit">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="validation-errors" />
+
+        <div class="form-grid">
+            <div class="form-group">
+                <label>Название товара</label>
+                <InputText class="form-control" @bind-Value="Model.Title" placeholder="Например: Монитор UltraWide 27" />
+                <ValidationMessage For="() => Model.Title" />
+            </div>
+
+            <div class="form-group">
+                <label>Категория</label>
+                <InputSelect class="form-control" @bind-Value="Model.CategoryId">
+                    <option value="0">-- Выберите категорию --</option>
+                    @foreach (var cat in Categories)
+                    {
+                        <option value="@cat.Id">@cat.Name</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => Model.CategoryId" />
+            </div>
+
+            <div class="form-group">
+                <label>Цена (BYN)</label>
+                <InputNumber class="form-control" @bind-Value="Model.Price" />
+                <ValidationMessage For="() => Model.Price" />
+            </div>
+
+            <div class="form-group">
+                <label>Остаток на складе (шт.)</label>
+                <InputNumber class="form-control" @bind-Value="Model.StockQuantity" />
+                <ValidationMessage For="() => Model.StockQuantity" />
+            </div>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary" disabled="@IsBusy">
+                @(IsEditMode ? "Сохранить изменения" : "Создать товар")
+            </button>
+            <button type="button" class="btn btn-outline" @onclick="OnCancel">Отмена</button>
+        </div>
+    </EditForm>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public ProductFormModel Model { get; set; } = new();
+
+    [Parameter]
+    public List<CategoryModel> Categories { get; set; } = new();
+
+    [Parameter]
+    public bool IsEditMode { get; set; }
+
+    [Parameter]
+    public bool IsBusy { get; set; }
+
+    [Parameter]
+    public EventCallback<ProductFormModel> OnSave { get; set; }
+
+    [Parameter]
+    public EventCallback OnCancel { get; set; }
+
+    private async Task HandleSubmit()
+    {
+        await OnSave.InvokeAsync(Model);
+    }
+}

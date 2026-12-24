@@ -1,0 +1,298 @@
+@page "/products"
+@inject StoreApiClient Api
+
+<div class="page-header">
+    <h1>Каталог товаров</h1>
+    @if (CascadingAuth?.IsAdmin == true)
+    {
+        <button class="btn btn-primary" @onclick="StartCreate">+ Добавить товар</button>
+    }
+</div>
+
+<StatusAlert Message="@statusMessage" IsError="@isError" OnClose="() => statusMessage = null" />
+
+<div class="card filters-bar">
+    <div class="filter-group">
+        <label>Поиск по названию</label>
+        <input class="form-control" @bind="searchTerm" placeholder="Например: Ноутбук..." />
+    </div>
+    <div class="filter-group">
+        <label>Категория</label>
+        <select class="form-control" @bind="selectedCategoryId">
+            <option value="0">Все категории</option>
+            @foreach (var cat in categories)
+            {
+                <option value="@cat.Id">@cat.Name</option>
+            }
+        </select>
+    </div>
+    <div class="filter-group">
+        <label>Сортировка</label>
+        <select class="form-control" @bind="sortBy">
+            <option value="title">По названию</option>
+            <option value="price">По цене</option>
+        </select>
+    </div>
+    <div class="filter-group">
+        <label>Направление</label>
+        <select class="form-control" @bind="sortDir">
+            <option value="asc">По возрастанию</option>
+            <option value="desc">По убыванию</option>
+        </select>
+    </div>
+    <div class="filter-actions">
+        <button class="btn btn-primary" @onclick="ApplyFilters">Применить</button>
+        <button class="btn btn-outline" @onclick="ResetFilters">Сбросить</button>
+    </div>
+</div>
+
+@if (showForm)
+{
+    <ProductForm Model="formModel"
+                 Categories="categories"
+                 IsEditMode="editingProductId.HasValue"
+                 IsBusy="isBusy"
+                 OnSave="SaveProductAsync"
+                 OnCancel="CancelForm" />
+}
+
+<div class="card">
+    @if (isLoading)
+    {
+        <p>Загрузка товаров...</p>
+    }
+    else if (pagedResult is null || pagedResult.Items.Count == 0)
+    {
+        <p class="muted">Товары по заданным условиям не найдены.</p>
+    }
+    else
+    {
+        <table class="data-table">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>Название</th>
+                    <th>Категория</th>
+                    <th>Цена (BYN)</th>
+                    <th>Остаток</th>
+                    <th>Действия</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var p in pagedResult.Items)
+                {
+                    <tr>
+                        <td>@p.Id</td>
+                        <td><strong>@p.Title</strong></td>
+                        <td>@p.CategoryName</td>
+                        <td>@p.Price.ToString("F2")</td>
+                        <td>@p.StockQuantity шт.</td>
+                        <td class="actions-cell">
+                            @if (CascadingAuth?.IsAuthenticated == true && p.StockQuantity > 0)
+                            {
+                                <button class="btn btn-success btn-sm" @onclick="() => QuickOrderAsync(p)">Купить (1 шт.)</button>
+                            }
+                            @if (CascadingAuth?.IsAdmin == true)
+                            {
+                                <button class="btn btn-outline btn-sm" @onclick="() => StartEdit(p)">Изменить</button>
+                                <button class="btn btn-danger btn-sm" @onclick="() => DeleteProductAsync(p)">Удалить</button>
+                            }
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+
+        <div class="pagination">
+            <span class="muted">Всего товаров: @pagedResult.TotalCount (стр. @pagedResult.Page из @Math.Max(1, pagedResult.TotalPages))</span>
+            <div class="pagination-btns">
+                <button class="btn btn-outline btn-sm" disabled="@(currentPage <= 1)" @onclick="PrevPage">← Назад</button>
+                <button class="btn btn-outline btn-sm" disabled="@(currentPage >= pagedResult.TotalPages)" @onclick="NextPage">Вперёд →</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    [CascadingParameter]
+    public AuthStateService? CascadingAuth { get; set; }
+
+    private PagedResultModel<ProductModel>? pagedResult;
+    private List<CategoryModel> categories = new();
+
+    private string? searchTerm;
+    private int selectedCategoryId;
+    private string sortBy = "title";
+    private string sortDir = "asc";
+    private int currentPage = 1;
+    private const int PageSize = 5;
+
+    private bool isLoading = true;
+    private bool isBusy;
+    private bool showForm;
+    private int? editingProductId;
+    private ProductFormModel formModel = new();
+
+    private string? statusMessage;
+    private bool isError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var catRes = await Api.GetCategoriesAsync();
+        if (catRes.Success && catRes.Data is not null)
+            categories = catRes.Data;
+
+        await LoadProductsAsync();
+    }
+
+    private async Task LoadProductsAsync()
+    {
+        isLoading = true;
+        var res = await Api.GetProductsAsync(
+            searchTerm,
+            selectedCategoryId > 0 ? selectedCategoryId : null,
+            sortBy,
+            sortDir,
+            currentPage,
+            PageSize);
+
+        if (res.Success)
+        {
+            pagedResult = res.Data;
+        }
+        else
+        {
+            isError = true;
+            statusMessage = res.ErrorMessage;
+        }
+        isLoading = false;
+    }
+
+    private async Task ApplyFilters()
+    {
+        currentPage = 1;
+        await LoadProductsAsync();
+    }
+
+    private async Task ResetFilters()
+    {
+        searchTerm = null;
+        selectedCategoryId = 0;
+        sortBy = "title";
+        sortDir = "asc";
+        currentPage = 1;
+        await LoadProductsAsync();
+    }
+
+    private async Task PrevPage()
+    {
+        if (currentPage > 1)
+        {
+            currentPage--;
+            await LoadProductsAsync();
+        }
+    }
+
+    private async Task NextPage()
+    {
+        if (pagedResult is not null && currentPage < pagedResult.TotalPages)
+        {
+            currentPage++;
+            await LoadProductsAsync();
+        }
+    }
+
+    private void StartCreate()
+    {
+        editingProductId = null;
+        formModel = new ProductFormModel
+        {
+            CategoryId = categories.FirstOrDefault()?.Id ?? 0
+        };
+        showForm = true;
+    }
+
+    private void StartEdit(ProductModel p)
+    {
+        editingProductId = p.Id;
+        formModel = new ProductFormModel
+        {
+            Title = p.Title,
+            Price = p.Price,
+            StockQuantity = p.StockQuantity,
+            CategoryId = p.CategoryId
+        };
+        showForm = true;
+    }
+
+    private void CancelForm()
+    {
+        showForm = false;
+        editingProductId = null;
+    }
+
+    private async Task SaveProductAsync(ProductFormModel model)
+    {
+        isBusy = true;
+        statusMessage = null;
+
+        var res = editingProductId.HasValue
+            ? await Api.UpdateProductAsync(editingProductId.Value, model)
+            : await Api.CreateProductAsync(model);
+
+        if (res.Success)
+        {
+            isError = false;
+            statusMessage = editingProductId.HasValue ? "Товар успешно обновлён." : "Товар успешно добавлен.";
+            showForm = false;
+            await LoadProductsAsync();
+        }
+        else
+        {
+            isError = true;
+            statusMessage = res.ErrorMessage;
+        }
+        isBusy = false;
+    }
+
+    private async Task DeleteProductAsync(ProductModel p)
+    {
+        statusMessage = null;
+        var res = await Api.DeleteProductAsync(p.Id);
+        if (res.Success)
+        {
+            isError = false;
+            statusMessage = $"Товар «{p.Title}» удалён.";
+            await LoadProductsAsync();
+        }
+        else
+        {
+            isError = true;
+            statusMessage = res.ErrorMessage;
+        }
+    }
+
+    private async Task QuickOrderAsync(ProductModel p)
+    {
+        statusMessage = null;
+        var payload = new CreateOrderPayload
+        {
+            Items = new List<CreateOrderItemInput>
+            {
+                new() { ProductId = p.Id, Quantity = 1 }
+            }
+        };
+        var res = await Api.CreateOrderAsync(payload);
+        if (res.Success && res.Data is not null)
+        {
+            isError = false;
+            statusMessage = $"Заказ #{res.Data.Id} на «{p.Title}» оформлен! Сумма: {res.Data.TotalAmount:F2} BYN.";
+            await LoadProductsAsync();
+        }
+        else
+        {
+            isError = true;
+            statusMessage = res.ErrorMessage;
+        }
+    }
+}

@@ -1,0 +1,66 @@
+@page "/"
+@inject StoreApiClient Api
+
+<div class="hero card">
+    <h1>Интернет-магазин TechStore Belarus</h1>
+    <p class="muted">
+        Финальная часть сквозного проекта (ЛР №4–6): Blazor Web App взаимодействует с REST API (ASP.NET Core + EF Core + SQLite) с JWT-авторизацией и ролями.
+    </p>
+
+    <div class="stats-grid">
+        <div class="stat-box">
+            <div class="stat-value">@categoriesCount</div>
+            <div class="stat-label">Категорий в каталоге</div>
+        </div>
+        <div class="stat-box">
+            <div class="stat-value">@productsCount</div>
+            <div class="stat-label">Товаров в базе</div>
+        </div>
+        <div class="stat-box">
+            <div class="stat-value">@(CascadingAuth?.IsAuthenticated == true ? CascadingAuth.CurrentUser!.Role : "Гость")</div>
+            <div class="stat-label">Текущая роль (JWT)</div>
+        </div>
+    </div>
+
+    <div class="hero-actions">
+        <a class="btn btn-primary" href="products">Открыть каталог товаров</a>
+        <a class="btn btn-outline" href="categories">Управление категориями</a>
+        <a class="btn btn-outline" href="orders">Заказы</a>
+        @if (CascadingAuth?.IsAuthenticated != true)
+        {
+            <a class="btn btn-success" href="login">Войти по JWT</a>
+        }
+    </div>
+</div>
+
+@if (!string.IsNullOrWhiteSpace(errorMessage))
+{
+    <StatusAlert Message="@errorMessage" IsError="true" OnClose="() => errorMessage = null" />
+}
+
+@code {
+    [CascadingParameter]
+    public AuthStateService? CascadingAuth { get; set; }
+
+    private int categoriesCount;
+    private int productsCount;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            var catRes = await Api.GetCategoriesAsync();
+            if (catRes.Success && catRes.Data is not null)
+                categoriesCount = catRes.Data.Count;
+
+            var prodRes = await Api.GetProductsAsync(page: 1, pageSize: 1);
+            if (prodRes.Success && prodRes.Data is not null)
+                productsCount = prodRes.Data.TotalCount;
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Не удалось подключиться к REST API: {ex.Message}";
+        }
+    }
+}
